@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>PDF Chatbot</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+
+<body class="bg-gray-100 h-screen flex flex-col">
+
+<!-- Header -->
+<div class="bg-white border-b px-6 py-4">
+    <h1 class="text-lg font-semibold text-gray-700">PDF Chatbot</h1>
+</div>
+
+<!-- Chat -->
+<div id="chat" class="flex-1 overflow-y-auto p-6 space-y-4"></div>
+
+<!-- Input -->
+<div class="bg-white border-t p-4">
+
+    <!-- Upload -->
+    <div class="flex items-center gap-3 border rounded-lg px-3 py-2 bg-gray-50 mb-2">
+        <label for="fileInput" class="cursor-pointer text-xl">📎</label>
+        <input type="file" id="fileInput" multiple accept=".pdf" class="hidden">
+
+        <!-- File List -->
+        <div id="fileList" class="text-sm text-gray-600">
+            No file selected
+        </div>
+    </div>
+
+    <!-- Ask -->
+    <form id="form" class="flex gap-3">
+        <input id="questionInput" type="text"
+            placeholder="Upload PDFs first..."
+            disabled
+            class="flex-1 px-4 py-2 border rounded-lg">
+
+        <button id="sendBtn"
+            disabled
+            class="bg-gray-400 text-white px-4 py-2 rounded-lg">
+            Send
+        </button>
+    </form>
+
+</div>
+
+<script>
+
+// =========================
+// GLOBAL FILE STORAGE
+// =========================
+let uploadedFiles = [];
+
+
+// =========================
+// UPDATE FILE LIST UI
+// =========================
+function updateFileListUI() {
+    let el = document.getElementById("fileList");
+
+    if (uploadedFiles.length === 0) {
+        el.innerText = "No file selected";
+        return;
+    }
+
+    // Show as chips
+    el.innerHTML = uploadedFiles.map(f => `
+        <span class="bg-blue-100 text-blue-700 px-2 py-1 rounded text-xs mr-1">
+            ${f}
+        </span>
+    `).join("");
+}
+
+
+// =========================
+// FILE SELECT
+// =========================
+document.getElementById("fileInput").onchange = function() {
+    let files = this.files;
+
+    if (files.length === 0) return;
+
+    // Store file names globally
+    uploadedFiles = Array.from(files).map(f => f.name);
+
+    updateFileListUI();
+
+    uploadFiles();
+};
+
+
+// =========================
+// UPLOAD FILES
+// =========================
+async function uploadFiles() {
+    let input = document.getElementById("fileInput");
+    let chat = document.getElementById("chat");
+
+    let qInput = document.getElementById("questionInput");
+    let sendBtn = document.getElementById("sendBtn");
+
+    // Disable input
+    qInput.disabled = true;
+    sendBtn.disabled = true;
+    sendBtn.classList.remove("bg-blue-500");
+    sendBtn.classList.add("bg-gray-400");
+    qInput.placeholder = "Processing PDFs...";
+
+    let formData = new FormData();
+
+    for (let f of input.files) {
+        formData.append("pdfs", f);
+    }
+
+    let id = "upload_" + Date.now();
+
+    chat.innerHTML += `
+        <div id="${id}" class="flex gap-2">
+            <div>🤖</div>
+            <div class="bg-yellow-200 px-3 py-2 rounded-xl text-sm">
+                Processing PDFs...
+            </div>
+        </div>
+    `;
+
+    try {
+        let res = await fetch("/upload/", {
+            method: "POST",
+            body: formData
+        });
+
+        let data = await res.json();
+
+        document.getElementById(id).remove();
+
+        if (data.error) {
+            chat.innerHTML += `
+                <div class="text-red-500">${data.error}</div>
+            `;
+            return;
+        }
+
+        chat.innerHTML += `
+            <div class="flex gap-2">
+                <div>🤖</div>
+                <div class="bg-green-200 px-3 py-2 rounded-xl text-sm">
+                    ✅ PDFs ready!
+                </div>
+            </div>
+        `;
+
+        // Enable input
+        qInput.disabled = false;
+        sendBtn.disabled = false;
+        sendBtn.classList.remove("bg-gray-400");
+        sendBtn.classList.add("bg-blue-500");
+        qInput.placeholder = "Ask a question...";
+
+        // Clear input but keep file names visible
+        input.value = "";
+
+    } catch (err) {
+        document.getElementById(id).remove();
+
+        chat.innerHTML += `
+            <div class="text-red-500">Upload failed</div>
+        `;
+
+        qInput.disabled = false;
+        sendBtn.disabled = false;
+    }
+}
+
+
+// =========================
+// ASK QUESTION
+// =========================
+document.getElementById("form").onsubmit = async function(e) {
+    e.preventDefault();
+
+    let qInput = document.getElementById("questionInput");
+    let question = qInput.value.trim();
+
+    // Validation
+    if (!question) {
+        alert("Please enter a question");
+        return;
+    }
+
+    let chat = document.getElementById("chat");
+
+    // User message
+    chat.innerHTML += `
+        <div class="flex justify-end">
+            <div class="bg-blue-500 text-white px-4 py-2 rounded-xl max-w-md">
+                ${question}
+            </div>
+        </div>
+    `;
+
+    let id = "q_" + Date.now();
+
+    // Loading
+    chat.innerHTML += `
+        <div id="${id}" class="flex gap-2">
+            <div>🤖</div>
+            <div class="bg-gray-200 px-3 py-2 rounded-xl">Thinking...</div>
+        </div>
+    `;
+
+    qInput.value = "";
+
+    let formData = new FormData();
+    formData.append("question", question);
+
+    let res = await fetch("/ask/", {
+        method: "POST",
+        body: formData
+    });
+
+    let data = await res.json();
+
+    document.getElementById(id).remove();
+
+    // Bot response
+    chat.innerHTML += `
+        <div class="flex gap-2">
+            <div>🤖</div>
+            <div class="bg-white px-4 py-2 rounded-xl shadow max-w-2xl overflow-x-auto">
+                ${data.answer}
+            </div>
+        </div>
+    `;
+
+    chat.scrollTop = chat.scrollHeight;
+};
+
+</script>
+
+</body>
+</html>
